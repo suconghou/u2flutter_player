@@ -1,250 +1,211 @@
-import 'package:flutter/material.dart';
-import 'package:brightness_volume/brightness_volume.dart';
+import 'dart:async';
 
-//import 'package:screen/screen.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:screen_brightness/screen_brightness.dart';
 import 'package:video_player/video_player.dart';
 
-import 'after_layout.dart';
 import 'controller_widget.dart';
 import 'video_player_control.dart';
 
 class VideoPlayerPan extends StatefulWidget {
-  VideoPlayerPan({
-//    this.controlKey,
-    required this.child,
-  });
-
-//  final GlobalKey<VideoPlayerControlState> controlKey;
+  const VideoPlayerPan({super.key, required this.child});
   final Widget child;
 
   @override
-  _VideoPlayerPanState createState() => _VideoPlayerPanState();
+  State<VideoPlayerPan> createState() => _VideoPlayerPanState();
 }
 
-class _VideoPlayerPanState extends State<VideoPlayerPan>
-    with AfterLayoutMixin<VideoPlayerPan> {
-  late Offset startPosition; // 起始位置
-  double movePan = 0; // 偏移量累计总和
-  double layoutWidth = 0; // 组件宽度
-  double layoutHeight = 0; // 组件高度
-  String volumePercentage = ''; // 组件位移描述
-  double playDialogOpacity = 0.0;
-  bool allowHorizontal = false; // 是否允许快进
-  Duration position = Duration(seconds: 0); // 当前时间
-  double brightness = 0.0; //亮度
-  bool brightnessOk = false; // 是否允许调节亮度
+class _VideoPlayerPanState extends State<VideoPlayerPan> {
+  var _movePan = 0.0;
+  var _hint = '';
+  var _hintOpacity = 0.0;
+  var _allowSeek = false;
+  var _leftSide = false;
+  var _width = 1.0;
+  var _height = 1.0;
+  var _position = Duration.zero;
+  var _brightness = 0.0;
+  var _volume = 0.0;
+  var _brightnessOk = false;
+  var _brightnessDirty = false;
+  Timer? _hintTimer;
 
   VideoPlayerController get controller =>
       ControllerWidget.of(context).controller;
   bool get videoInit => ControllerWidget.of(context).videoInit;
-  String get title => ControllerWidget.of(context).title;
 
   @override
-  void afterFirstLayout(BuildContext context) {
-    _reset(context);
+  void initState() {
+    super.initState();
+    unawaited(_readBrightness());
+  }
+
+  Future<void> _readBrightness() async {
+    try {
+      final value = await ScreenBrightness.instance.application;
+      if (!mounted) return;
+      _brightness = value;
+      _brightnessOk = true;
+    } catch (_) {}
   }
 
   @override
   void dispose() {
+    _hintTimer?.cancel();
+    if (_brightnessDirty) unawaited(_resetBrightness());
     super.dispose();
-    brightnessOk = false;
-    allowHorizontal = false;
+  }
+
+  Future<void> _resetBrightness() async {
+    try {
+      await ScreenBrightness.instance.resetApplicationScreenBrightness();
+    } catch (_) {}
   }
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onVerticalDragStart: _onVerticalDragStart,
-      onVerticalDragUpdate: _onVerticalDragUpdate,
-      onVerticalDragEnd: _onVerticalDragEnd,
-      onHorizontalDragStart: _onHorizontalDragStart,
-      onHorizontalDragUpdate: _onHorizontalDragUpdate,
-      onHorizontalDragEnd: _onHorizontalDragEnd,
-      child: Container(
-        child: Stack(
-          children: <Widget>[
-            widget.child,
-            Center(
-              child: AnimatedOpacity(
-                opacity: playDialogOpacity,
-                duration: Duration(milliseconds: 500),
-                child: Container(
-                  padding: EdgeInsets.symmetric(vertical: 5.0, horizontal: 6.0),
-                  decoration: BoxDecoration(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final w = constraints.maxWidth;
+        final h = constraints.maxHeight;
+        return GestureDetector(
+          onVerticalDragStart: (d) => _onVerticalStart(d, w, h),
+          onVerticalDragUpdate: (d) => _onVerticalUpdate(d),
+          onVerticalDragEnd: (_) => _onVerticalEnd(),
+          onHorizontalDragStart: (_) => _onHorizontalStart(),
+          onHorizontalDragUpdate: (d) => _onHorizontalUpdate(d),
+          onHorizontalDragEnd: (_) => _onHorizontalEnd(),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              widget.child,
+              Center(
+                child: AnimatedOpacity(
+                  opacity: _hintOpacity,
+                  duration: const Duration(milliseconds: 200),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
                       color: Colors.black87,
-                      borderRadius: BorderRadius.all(Radius.circular(5.0))),
-                  child: Text(
-                    volumePercentage,
-                    style: TextStyle(color: Colors.white, fontSize: 12),
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 5,
+                        horizontal: 6,
+                      ),
+                      child: Text(
+                        _hint,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-            VideoPlayerControl(
-              key: ControllerWidget.of(context).controlKey,
-            )
-          ],
-        ),
-      ),
+              VideoPlayerControl(key: ControllerWidget.of(context).controlKey),
+            ],
+          ),
+        );
+      },
     );
   }
 
-  void _onVerticalDragStart(details) async {
-    _reset(context);
-    startPosition = details.globalPosition;
-    if (startPosition.dx < (layoutWidth / 2)) {
-      /// 左边触摸
-      brightness = await BVUtils.brightness;
-      brightnessOk = true;
+  void _onVerticalStart(DragStartDetails details, double width, double height) {
+    _reset();
+    _width = width;
+    _height = height;
+    _leftSide = details.localPosition.dx < width / 2;
+    if (!_leftSide) {
+      _volume = controller.value.volume;
     }
   }
 
-  void _onVerticalDragUpdate(details) {
-    if (!videoInit) {
-      return;
+  void _onVerticalUpdate(DragUpdateDetails details) {
+    if (!videoInit || _height <= 0) return;
+    _movePan += -details.delta.dy;
+    if (_leftSide) {
+      if (!_brightnessOk) return;
+      final v = _clamp01(_movePan / _height + _brightness);
+      setState(() {
+        _hint = '亮度：${(v * 100).toInt()}%';
+        _hintOpacity = 1;
+      });
+    } else {
+      final v = _clamp01(_movePan / _height + _volume);
+      setState(() {
+        _hint = '音量：${(v * 100).toInt()}%';
+        _hintOpacity = 1;
+      });
     }
+  }
 
-    /// 累计计算偏移量(下滑减少百分比，上滑增加百分比)
-    movePan += (-details.delta.dy);
-    if (startPosition.dx < (layoutWidth / 2)) {
-      /// 左边触摸
-      if (brightnessOk = true) {
-        setState(() {
-          volumePercentage = '亮度：${(_setBrightnessValue() * 100).toInt()}%';
-          playDialogOpacity = 1.0;
-        });
+  Future<void> _onVerticalEnd() async {
+    if (!videoInit) return;
+    if (_leftSide) {
+      if (_brightnessOk) {
+        try {
+          final v = _clamp01(_movePan / _height + _brightness);
+          await ScreenBrightness.instance.setApplicationScreenBrightness(v);
+          _brightness = v;
+          _brightnessDirty = true;
+        } catch (_) {}
       }
     } else {
-      /// 右边触摸
-      setState(() {
-        volumePercentage = '音量：${(_setVerticalValue(num: 2) * 100).toInt()}%';
-        playDialogOpacity = 1.0;
-      });
+      final v = _clamp01(_movePan / _height + _volume);
+      await controller.setVolume(v);
+      _volume = v;
     }
+    _fadeHint();
   }
 
-  void _onVerticalDragEnd(_) async {
-    if (!videoInit) {
-      return;
-    }
-    if (startPosition.dx < (layoutWidth / 2)) {
-      if (brightnessOk) {
-        await BVUtils.setBrightness(_setBrightnessValue());
-        brightnessOk = false;
-        // 左边触摸
-        Future.delayed(Duration(milliseconds: 800)).whenComplete(() {
-          setState(() {
-            playDialogOpacity = 0.0;
-          });
-        });
-      }
-    } else {
-      // 右边触摸
-      await controller.setVolume(_setVerticalValue());
-      Future.delayed(Duration(milliseconds: 800)).whenComplete(() {
-        setState(() {
-          playDialogOpacity = 0.0;
-        });
-      });
-    }
+  void _onHorizontalStart() {
+    _reset();
+    if (!videoInit) return;
+    _position = controller.value.position;
+    _allowSeek = true;
   }
 
-  double _setBrightnessValue() {
-    // 亮度百分控制
-    double value =
-        double.parse((movePan / layoutHeight + brightness).toStringAsFixed(2));
-    if (value >= 1.00) {
-      value = 1.00;
-    } else if (value <= 0.00) {
-      value = 0.00;
-    }
-    return value;
-  }
-
-  double _setVerticalValue({int num = 1}) {
-    // 声音亮度百分控制
-    double value = double.parse(
-        (movePan / layoutHeight + controller.value.volume)
-            .toStringAsFixed(num));
-    if (value >= 1.0) {
-      value = 1.0;
-    } else if (value <= 0.0) {
-      value = 0.0;
-    }
-    return value;
-  }
-
-  void _reset(BuildContext context) {
-    startPosition = Offset(0, 0);
-    movePan = 0;
-    layoutHeight = context.size!.height;
-    layoutWidth = context.size!.width;
-    volumePercentage = '';
-  }
-
-  void _onHorizontalDragStart(DragStartDetails details) async {
-    _reset(context);
-    if (!videoInit) {
-      return;
-    }
-    // 获取当前时间
-    position = controller.value.position;
-    // 暂停成功后才允许快进手势
-    allowHorizontal = true;
-  }
-
-  void _onHorizontalDragUpdate(DragUpdateDetails details) {
-    if (!videoInit && !allowHorizontal) {
-      return;
-    }
-    // 累计计算偏移量
-    movePan += details.delta.dx;
-    double value = _setHorizontalValue();
-    // 用百分比计算出当前的秒数
-    String currentSecond =
-        durationStr((value * controller.value.duration.inMilliseconds).toInt());
-    if (value >= 0) {
-      setState(() {
-        volumePercentage = '快进至：$currentSecond';
-        playDialogOpacity = 1.0;
-      });
-    } else {
-      setState(() {
-        volumePercentage = '快退至：${(value * 100).toInt()}%';
-        playDialogOpacity = 1.0;
-      });
-    }
-  }
-
-  void _onHorizontalDragEnd(DragEndDetails details) async {
-    if (!videoInit && !allowHorizontal) {
-      return;
-    }
-    double value = _setHorizontalValue();
-    int current = (value * controller.value.duration.inMilliseconds).toInt();
-    await controller.seekTo(Duration(milliseconds: current));
-    allowHorizontal = false;
-    Future.delayed(Duration(milliseconds: 800)).whenComplete(() {
-      setState(() {
-        playDialogOpacity = 0.0;
-      });
+  void _onHorizontalUpdate(DragUpdateDetails details) {
+    if (!videoInit || !_allowSeek || _width <= 0) return;
+    _movePan += details.delta.dx;
+    final t = _seekTarget();
+    setState(() {
+      _hint =
+          '${_movePan >= 0 ? '快进至' : '快退至'}：${durationStr(t.inMilliseconds)}';
+      _hintOpacity = 1;
     });
   }
 
-  double _setHorizontalValue() {
-    // 进度条百分控制
-    double valueHorizontal =
-        double.parse((movePan / layoutWidth).toStringAsFixed(2));
-    // 当前进度条百分比
-    double currentValue =
-        position.inMilliseconds / controller.value.duration.inMilliseconds;
-    double value =
-        double.parse((currentValue + valueHorizontal).toStringAsFixed(2));
-    if (value >= 1.00) {
-      value = 1.00;
-    } else if (value <= 0.00) {
-      value = 0.00;
-    }
-    return value;
+  Future<void> _onHorizontalEnd() async {
+    if (!videoInit || !_allowSeek) return;
+    await controller.seekTo(_seekTarget());
+    _allowSeek = false;
+    _fadeHint();
   }
+
+  Duration _seekTarget() {
+    final total = controller.value.duration.inMilliseconds;
+    if (total <= 0) return Duration.zero;
+    final next = (_position.inMilliseconds + (_movePan / _width) * total)
+        .clamp(0, total.toDouble())
+        .toInt();
+    return Duration(milliseconds: next);
+  }
+
+  void _reset() {
+    _movePan = 0;
+    _hint = '';
+    _allowSeek = false;
+  }
+
+  void _fadeHint() {
+    _hintTimer?.cancel();
+    _hintTimer = Timer(const Duration(milliseconds: 800), () {
+      if (mounted) setState(() => _hintOpacity = 0);
+    });
+  }
+
+  double _clamp01(double v) => v.clamp(0.0, 1.0);
 }

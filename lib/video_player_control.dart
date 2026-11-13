@@ -1,24 +1,17 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
-
-import 'package:auto_orientation/auto_orientation.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 
 import 'controller_widget.dart';
 import 'video_player_slider.dart';
 
-int screenchange = 0;
-String screenchangeUrl = "";
-
 class VideoPlayerControl extends StatefulWidget {
-  VideoPlayerControl({
-    required Key key,
-  }) : super(key: key);
+  const VideoPlayerControl({required super.key});
 
   @override
-  VideoPlayerControlState createState() => VideoPlayerControlState();
+  State<VideoPlayerControl> createState() => VideoPlayerControlState();
 }
 
 class VideoPlayerControlState extends State<VideoPlayerControl> {
@@ -26,245 +19,208 @@ class VideoPlayerControlState extends State<VideoPlayerControl> {
       ControllerWidget.of(context).controller;
   bool get videoInit => ControllerWidget.of(context).videoInit;
   String get title => ControllerWidget.of(context).title;
-  // 记录video播放进度
-  Duration _position = Duration(seconds: 0);
-  Duration _totalDuration = Duration(seconds: 0);
-  Timer _timer = Timer(Duration(seconds: 5), () => {}); // 计时器，用于延迟隐藏控件ui
-  bool _hidePlayControl = true; // 控制是否隐藏控件ui
-  double _playControlOpacity = 0; // 通过透明度动画显示/隐藏控件ui
-  /// 记录是否全屏
+
+  var _position = Duration.zero;
+  var _totalDuration = Duration.zero;
+  Timer? _hideTimer;
+  Timer? _fadeTimer;
+  var _hidePlayControl = true;
+  var _playControlOpacity = 0.0;
+  var _exiting = false;
+
   bool get _isFullScreen =>
-      MediaQuery.of(context).orientation == Orientation.landscape;
+      MediaQuery.orientationOf(context) == Orientation.landscape;
 
   @override
   void dispose() {
+    _hideTimer?.cancel();
+    _fadeTimer?.cancel();
     super.dispose();
-    _timer.cancel();
   }
 
   @override
   Widget build(BuildContext context) {
-    final player = GestureDetector(
-      onDoubleTap: _playOrPause,
-      onTap: _togglePlayControl,
-      child: Container(
-        width: double.infinity,
-        height: double.infinity,
-        color: Colors.transparent,
-        child: WillPopScope(
-          child: Offstage(
-            offstage: _hidePlayControl,
-            child: AnimatedOpacity(
-              // 加入透明度动画
-              opacity: _playControlOpacity,
-              duration: Duration(milliseconds: 300),
-              child: Column(
-                children: <Widget>[_top(), _middle(), _bottom(context)],
-              ),
+    return PopScope(
+      canPop: !_isFullScreen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _isFullScreen) _toggleFullScreen();
+      },
+      child: GestureDetector(
+        onDoubleTap: _playOrPause,
+        onTap: _togglePlayControl,
+        child: ColoredBox(
+          color: Colors.transparent,
+          child: AnimatedOpacity(
+            opacity: _hidePlayControl ? 0 : _playControlOpacity,
+            duration: const Duration(milliseconds: 300),
+            child: IgnorePointer(
+              ignoring: _hidePlayControl,
+              child: Column(children: [_top(), const Spacer(), _bottom()]),
             ),
           ),
-          onWillPop: _onWillPop,
         ),
       ),
     );
-
-    return player;
   }
 
-  // 拦截返回键
-  Future<bool> _onWillPop() async {
-    if (_isFullScreen) {
-      _toggleFullScreen();
-      return false;
-    }
-    return true;
-  }
-
-  // 供父组件调用刷新页面，减少父组件的build
-  void setPosition({position, totalDuration}) {
+  void setPosition({Duration? position, Duration? totalDuration}) {
+    if (!mounted) return;
     setState(() {
-      _position = position;
-      _totalDuration = totalDuration;
+      if (position != null) _position = position;
+      if (totalDuration != null) _totalDuration = totalDuration;
     });
   }
 
-  Widget _bottom(BuildContext context) {
-    return Container(
-      // 底部控件的容器
-      width: double.infinity,
-      height: 40,
+  Widget _bottom() {
+    return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          // 来点黑色到透明的渐变优雅一下
           begin: Alignment.bottomCenter,
           end: Alignment.topCenter,
-          colors: [Color.fromRGBO(0, 0, 0, .7), Color.fromRGBO(0, 0, 0, .1)],
+          colors: [
+            Colors.black.withValues(alpha: 0.7),
+            Colors.black.withValues(alpha: 0.1),
+          ],
         ),
       ),
-      child: Row(
-        // 加载完成时才渲染,flex布局
-        children: <Widget>[
-          IconButton(
-            // 播放按钮
-            padding: EdgeInsets.zero,
-            iconSize: 26,
-            icon: Icon(
-              // 根据控制器动态变化播放图标还是暂停
-              controller.value.isPlaying ? Icons.pause : Icons.play_arrow,
-              color: Colors.white,
+      child: SizedBox(
+        height: 40,
+        width: double.infinity,
+        child: Row(
+          children: [
+            IconButton(
+              padding: EdgeInsets.zero,
+              iconSize: 26,
+              icon: Icon(
+                controller.value.isPlaying ? Icons.pause : Icons.play_arrow,
+                color: Colors.white,
+              ),
+              onPressed: _playOrPause,
             ),
-            onPressed: _playOrPause,
-          ),
-          Expanded(
-            // 相当于前端的flex: 1
-            child: VideoPlayerSlider(
-              startPlayControlTimer: _startPlayControlTimer,
-              timer: _timer,
+            Expanded(
+              child: VideoPlayerSlider(
+                startPlayControlTimer: _startPlayControlTimer,
+                cancelHideTimer: () => _hideTimer?.cancel(),
+              ),
             ),
-          ),
-          Container(
-            // 播放时间
-            margin: EdgeInsets.only(left: 10),
-            child: Text(
-              '${durationStr(_position.inMilliseconds)}/${durationStr(_totalDuration.inMilliseconds)}',
-              style: TextStyle(color: Colors.white),
+            Padding(
+              padding: const EdgeInsets.only(left: 10),
+              child: Text(
+                '${durationStr(_position.inMilliseconds)}/${durationStr(_totalDuration.inMilliseconds)}',
+                style: const TextStyle(color: Colors.white),
+              ),
             ),
-          ),
-          IconButton(
-            // 全屏/横屏按钮
-            padding: EdgeInsets.zero,
-            iconSize: 26,
-            icon: Icon(
-              // 根据当前屏幕方向切换图标
-              _isFullScreen ? Icons.fullscreen_exit : Icons.fullscreen,
-              color: Colors.white,
+            IconButton(
+              padding: EdgeInsets.zero,
+              iconSize: 26,
+              icon: Icon(
+                _isFullScreen ? Icons.fullscreen_exit : Icons.fullscreen,
+                color: Colors.white,
+              ),
+              onPressed: _toggleFullScreen,
             ),
-            onPressed: () {
-              // 点击切换是否全屏
-              _toggleFullScreen();
-            },
-          ),
-        ],
+          ],
+        ),
       ),
-    );
-  }
-
-  Widget _middle() {
-    return Expanded(
-      child: Container(),
     );
   }
 
   Widget _top() {
-    final topbar = Container(
-      width: double.infinity,
-      height: 40,
+    if (!_isFullScreen) return const SizedBox.shrink();
+    return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          // 来点黑色到透明的渐变优雅一下
-          begin: Alignment.bottomCenter,
-          end: Alignment.topCenter,
-          colors: [Color.fromRGBO(0, 0, 0, .7), Color.fromRGBO(0, 0, 0, .1)],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.black.withValues(alpha: 0.7),
+            Colors.black.withValues(alpha: 0.1),
+          ],
         ),
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: <Widget>[
-          IconButton(
-              icon: Icon(
-                Icons.arrow_back,
-                color: Colors.white,
-              ),
-              onPressed: backPress),
-          Text(
-            title,
-            style: TextStyle(color: Colors.white),
-          ),
-          IconButton(
-            icon: Icon(
-              Icons.arrow_back,
-              color: Colors.transparent,
+      child: SizedBox(
+        height: 40,
+        width: double.infinity,
+        child: Row(
+          children: [
+            IconButton(
+              icon: const Icon(Icons.arrow_back, color: Colors.white),
+              onPressed: _toggleFullScreen,
             ),
-            onPressed: () {},
-          ),
-        ],
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white),
+              ),
+            ),
+            const SizedBox(width: 48),
+          ],
+        ),
       ),
     );
-    return _isFullScreen ? topbar : Container();
-  }
-
-  void backPress() {
-    final ctx = ModalRoute.of(context);
-    print(_isFullScreen);
-    // 如果是全屏，点击返回键则关闭全屏，如果不是，则系统返回键
-    if (_isFullScreen) {
-      _toggleFullScreen();
-    } else if (ctx != null && ctx.isFirst) {
-      SystemNavigator.pop();
-    } else {
-      Navigator.pop(context);
-    }
   }
 
   void _playOrPause() {
-    /// 同样的，点击动态播放或者暂停
-    if (videoInit) {
-      controller.value.isPlaying ? controller.pause() : controller.play();
-      setState(() {});
-      _startPlayControlTimer(); // 操作控件后，重置延迟隐藏控件的timer
+    if (!videoInit) return;
+    if (controller.value.isPlaying) {
+      unawaited(controller.pause());
+    } else {
+      unawaited(controller.play());
     }
+    setState(() {});
+    _startPlayControlTimer();
   }
 
   void _togglePlayControl() {
-    setState(() {
-      if (_hidePlayControl) {
-        /// 如果隐藏则显示
+    if (_hidePlayControl) {
+      setState(() {
         _hidePlayControl = false;
         _playControlOpacity = 1;
-        _startPlayControlTimer(); // 开始计时器，计时后隐藏
-      } else {
-        /// 如果显示就隐藏
-        _timer.cancel(); // 有计时器先移除计时器
-        _playControlOpacity = 0;
-        Future.delayed(Duration(milliseconds: 500)).whenComplete(() {
-          _hidePlayControl = true; // 延迟500ms(透明度动画结束)后，隐藏
-        });
-      }
-    });
+      });
+      _startPlayControlTimer();
+      return;
+    }
+    _hideTimer?.cancel();
+    _beginFadeOut();
   }
 
   void _startPlayControlTimer() {
-    /// 计时器，用法和前端js的大同小异
-    _timer.cancel();
-    _timer = Timer(Duration(seconds: 3), () {
-      /// 延迟3s后隐藏
-      setState(() {
-        _playControlOpacity = 0;
-        Future.delayed(Duration(milliseconds: 500)).whenComplete(() {
-          _hidePlayControl = true;
-        });
-      });
+    _hideTimer?.cancel();
+    _hideTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) _beginFadeOut();
     });
   }
 
-  void _toggleFullScreen() {
-    screenchange = DateTime.now().millisecondsSinceEpoch;
-    screenchangeUrl = controller.dataSource;
-    setState(() {
-      if (_isFullScreen) {
-        /// 如果是全屏就切换竖屏
-        AutoOrientation.portraitAutoMode();
-
-        ///显示状态栏，与底部虚拟操作按钮
-        SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
-            overlays: [SystemUiOverlay.top, SystemUiOverlay.bottom]);
-      } else {
-        AutoOrientation.landscapeAutoMode();
-
-        ///关闭状态栏，与底部虚拟操作按钮
-        SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-      }
-      _startPlayControlTimer(); // 操作完控件开始计时隐藏
+  void _beginFadeOut() {
+    setState(() => _playControlOpacity = 0);
+    _fadeTimer?.cancel();
+    _fadeTimer = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) setState(() => _hidePlayControl = true);
     });
+  }
+
+  Future<void> _toggleFullScreen() async {
+    if (_exiting) return;
+    if (_isFullScreen) {
+      _exiting = true;
+      await SystemChrome.setPreferredOrientations([
+        DeviceOrientation.portraitUp,
+      ]);
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      if (mounted) {
+        await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+      }
+      _exiting = false;
+    } else {
+      await SystemChrome.setPreferredOrientations([
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    }
+    if (mounted) _startPlayControlTimer();
   }
 }

@@ -1,123 +1,108 @@
-import 'dart:async';
-
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 
 import 'controller_widget.dart';
 
 class VideoPlayerSlider extends StatefulWidget {
-  final Function startPlayControlTimer;
-  final Timer timer;
+  const VideoPlayerSlider({
+    super.key,
+    required this.startPlayControlTimer,
+    required this.cancelHideTimer,
+  });
 
-  VideoPlayerSlider({required this.startPlayControlTimer, required this.timer});
+  final VoidCallback startPlayControlTimer;
+  final VoidCallback cancelHideTimer;
 
   @override
-  _VideoPlayerSliderState createState() => _VideoPlayerSliderState();
+  State<VideoPlayerSlider> createState() => _VideoPlayerSliderState();
 }
 
 class _VideoPlayerSliderState extends State<VideoPlayerSlider> {
+  VideoPlayerController? _listening;
+  var _progress = 0.0;
+  var _label = '00:00';
+  var _dragging = false;
+
   VideoPlayerController get controller =>
       ControllerWidget.of(context).controller;
-
   bool get videoInit => ControllerWidget.of(context).videoInit;
-  double progressValue = 0; //进度
-  String labelProgress = ""; //tip内容
-  bool handle = false; //判断是否在滑动的标识
 
   @override
-  void initState() {
-    super.initState();
-    progressValue = 0.0;
-    labelProgress = '00:00';
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final c = controller;
+    if (!identical(_listening, c)) {
+      _listening?.removeListener(_sync);
+      _listening = c;
+      c.addListener(_sync);
+      _sync();
+    }
   }
 
   @override
-  void didUpdateWidget(VideoPlayerSlider oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!handle && videoInit) {
-      int position = controller.value.position.inMilliseconds;
-      int duration = controller.value.duration.inMilliseconds;
-      if (position >= duration) {
-        position = duration;
-      }
-      setState(() {
-        double x = position / duration * 100;
-        if (x.isFinite) {
-          progressValue = x;
-          labelProgress = durationStr(x.toInt());
-        }
-      });
-    }
+  void dispose() {
+    _listening?.removeListener(_sync);
+    super.dispose();
+  }
+
+  void _sync() {
+    if (!mounted || _dragging || !videoInit) return;
+    final duration = controller.value.duration.inMilliseconds;
+    if (duration <= 0) return;
+    final position = controller.value.position.inMilliseconds.clamp(
+      0,
+      duration,
+    );
+    final next = position / duration * 100;
+    final label = durationStr(position);
+    if ((next - _progress).abs() < 0.05 && label == _label) return;
+    setState(() {
+      _progress = next;
+      _label = label;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     return SliderTheme(
-      //自定义风格
       data: SliderTheme.of(context).copyWith(
-        //进度条滑块左边颜色
-        inactiveTrackColor: Colors.white,
-        overlayShape: RoundSliderOverlayShape(
-          //可继承SliderComponentShape自定义形状
-          overlayRadius: 10, //滑块外圈大小
+        inactiveTrackColor: Colors.white54,
+        overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
+        thumbShape: const RoundSliderThumbShape(
+          disabledThumbRadius: 7,
+          enabledThumbRadius: 7,
         ),
-        thumbShape: RoundSliderThumbShape(
-          //可继承SliderComponentShape自定义形状
-          disabledThumbRadius: 7, //禁用是滑块大小
-          enabledThumbRadius: 7, //滑块大小
-        ),
+        showValueIndicator: ShowValueIndicator.onlyForContinuous,
       ),
       child: Slider(
-        value: progressValue,
-        label: labelProgress,
-        divisions: 100,
-        onChangeStart: _onChangeStart,
-        onChangeEnd: _onChangeEnd,
-        onChanged: _onChanged,
+        value: _progress.clamp(0, 100),
+        label: _label,
+        onChangeStart: (_) {
+          if (!videoInit) return;
+          widget.cancelHideTimer();
+          _dragging = true;
+        },
+        onChanged: (value) {
+          if (!videoInit) return;
+          widget.cancelHideTimer();
+          final duration = controller.value.duration.inMilliseconds;
+          setState(() {
+            _progress = value;
+            _label = durationStr((value / 100 * duration).toInt());
+          });
+        },
+        onChangeEnd: (_) {
+          if (!videoInit) return;
+          widget.startPlayControlTimer();
+          _dragging = false;
+          final duration = controller.value.duration.inMilliseconds;
+          controller.seekTo(
+            Duration(milliseconds: (_progress / 100 * duration).toInt()),
+          );
+        },
         min: 0,
         max: 100,
       ),
     );
-  }
-
-  void _onChangeEnd(_) {
-    if (!videoInit) {
-      return;
-    }
-    widget.startPlayControlTimer();
-    // 关闭手动操作标识
-    handle = false;
-    // 跳转到滑动时间
-    int duration = controller.value.duration.inMilliseconds;
-    controller.seekTo(
-      Duration(milliseconds: (progressValue / 100 * duration).toInt()),
-    );
-//    if (!controller.value.isPlaying) {
-//      controller.play();
-//    }
-  }
-
-  void _onChangeStart(_) {
-    if (!videoInit) {
-      return;
-    }
-    widget.timer.cancel();
-    // 开始手动操作标识
-    handle = true;
-//    if (controller.value.isPlaying) {
-//      controller.pause();
-//    }
-  }
-
-  void _onChanged(double value) {
-    if (!videoInit) {
-      return;
-    }
-    widget.timer.cancel();
-    int duration = controller.value.duration.inMilliseconds;
-    setState(() {
-      progressValue = value;
-      labelProgress = durationStr((value / 100 * duration).toInt());
-    });
   }
 }
