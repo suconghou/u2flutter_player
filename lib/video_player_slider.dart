@@ -8,10 +8,12 @@ class VideoPlayerSlider extends StatefulWidget {
     super.key,
     required this.startPlayControlTimer,
     required this.cancelHideTimer,
+    this.onSeekPreview,
   });
 
   final VoidCallback startPlayControlTimer;
   final VoidCallback cancelHideTimer;
+  final ValueChanged<Duration>? onSeekPreview;
 
   @override
   State<VideoPlayerSlider> createState() => _VideoPlayerSliderState();
@@ -86,19 +88,35 @@ class _VideoPlayerSliderState extends State<VideoPlayerSlider> {
           if (!videoInit) return;
           widget.cancelHideTimer();
           final duration = controller.value.duration.inMilliseconds;
+          final target = Duration(
+            milliseconds: (value / 100 * duration).toInt(),
+          );
           setState(() {
             _progress = value;
-            _label = durationStr((value / 100 * duration).toInt());
+            _label = durationStr(target.inMilliseconds);
           });
+          widget.onSeekPreview?.call(target);
         },
-        onChangeEnd: (_) {
-          if (!videoInit) return;
+        onChangeEnd: (value) async {
+          if (!videoInit) {
+            _dragging = false;
+            return;
+          }
           widget.startPlayControlTimer();
-          _dragging = false;
           final duration = controller.value.duration.inMilliseconds;
-          controller.seekTo(
-            Duration(milliseconds: (_progress / 100 * duration).toInt()),
+          final target = Duration(
+            milliseconds: (value / 100 * duration).toInt(),
           );
+          setState(() {
+            _progress = value;
+            _label = durationStr(target.inMilliseconds);
+          });
+          try {
+            await controller.seekTo(target);
+          } finally {
+            _dragging = false;
+            if (mounted) setState(() {});
+          }
         },
         min: 0,
         max: 100,

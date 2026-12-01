@@ -21,21 +21,64 @@ class PlayerExampleApp extends StatelessWidget {
   }
 }
 
-class VideoPage extends StatelessWidget {
+class VideoPage extends StatefulWidget {
   const VideoPage({super.key});
 
-  static const _url = 'https://share.suconghou.cn/video/mrHqzfjdpX8.mpd';
+  @override
+  State<VideoPage> createState() => _VideoPageState();
+}
+
+class _VideoPageState extends State<VideoPage> {
+  final _url = TextEditingController();
+  var _playing = '';
+
+  @override
+  void dispose() {
+    _url.dispose();
+    super.dispose();
+  }
+
+  void _load() {
+    final value = _url.text.trim();
+    if (value.isEmpty) return;
+    setState(() => _playing = value);
+  }
 
   @override
   Widget build(BuildContext context) {
-    const player = VideoPlayerUI(opts: PlayerOpts(_url), title: 'Demo');
-    if (MediaQuery.orientationOf(context) == Orientation.landscape) {
+    final player = _playing.isEmpty
+        ? const ColoredBox(
+            color: Colors.black,
+            child: Center(
+              child: Text('输入播放地址', style: TextStyle(color: Colors.white70)),
+            ),
+          )
+        : VideoPlayerUI(opts: PlayerOpts(_playing), title: 'Demo');
+
+    if (MediaQuery.orientationOf(context) == Orientation.landscape &&
+        _playing.isNotEmpty) {
       return Scaffold(body: SizedBox.expand(child: player));
     }
+
     return Scaffold(
       appBar: AppBar(title: const Text('u2flutter_player')),
-      body: Center(
-        child: AspectRatio(aspectRatio: 16 / 9, child: player),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          AspectRatio(aspectRatio: 16 / 9, child: player),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _url,
+            keyboardType: TextInputType.url,
+            decoration: const InputDecoration(
+              hintText: 'http 或 https 播放地址',
+              border: OutlineInputBorder(),
+            ),
+            onSubmitted: (_) => _load(),
+          ),
+          const SizedBox(height: 12),
+          FilledButton(onPressed: _load, child: const Text('播放')),
+        ],
       ),
     );
   }

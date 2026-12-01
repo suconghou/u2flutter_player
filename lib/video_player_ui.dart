@@ -150,6 +150,7 @@ class _VideoPlayerUIState extends State<VideoPlayerUI> with RouteAware {
   var _loadId = 0;
   var _wakeHeld = false;
   var _resumeOnPop = false;
+  var _enteredFullScreen = false;
 
   bool get _fullScreen =>
       MediaQuery.orientationOf(context) == Orientation.landscape;
@@ -171,10 +172,13 @@ class _VideoPlayerUIState extends State<VideoPlayerUI> with RouteAware {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.opts.url != widget.opts.url) {
       _controller.removeListener(_onTick);
+      _setWake(false);
       _Players.release(_controller);
       _controller = _Players.acquire(widget.opts.url);
-      _videoInit = _controller.value.isInitialized;
-      _videoError = _controller.value.hasError;
+      setState(() {
+        _videoInit = false;
+        _videoError = false;
+      });
       _load(autoplay: true);
     }
   }
@@ -210,14 +214,19 @@ class _VideoPlayerUIState extends State<VideoPlayerUI> with RouteAware {
     _controller.removeListener(_onTick);
     _setWake(false);
     _Players.release(_controller);
-    unawaited(SystemChrome.setPreferredOrientations(DeviceOrientation.values));
-    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+    if (_enteredFullScreen) {
+      unawaited(
+        SystemChrome.setPreferredOrientations(DeviceOrientation.values),
+      );
+      unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+    }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final full = _fullScreen;
+    if (full) _enteredFullScreen = true;
     final size = MediaQuery.sizeOf(context);
     return SafeArea(
       top: !full,
@@ -247,10 +256,20 @@ class _VideoPlayerUIState extends State<VideoPlayerUI> with RouteAware {
     if (_videoError && !_videoInit) {
       return Padding(
         padding: const EdgeInsets.all(12),
-        child: Text(
-          '加载出错${_controller.value.errorDescription ?? ''}',
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: Colors.white),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              '加载出错${_controller.value.errorDescription ?? ''}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white),
+            ),
+            TextButton(
+              onPressed: _retry,
+              child: const Text('重试', style: TextStyle(color: Colors.white)),
+            ),
+          ],
         ),
       );
     }
@@ -280,6 +299,18 @@ class _VideoPlayerUIState extends State<VideoPlayerUI> with RouteAware {
       height: 30,
       child: CircularProgressIndicator(strokeWidth: 2),
     );
+  }
+
+  void _retry() {
+    _controller.removeListener(_onTick);
+    _setWake(false);
+    _Players.release(_controller);
+    _controller = _Players.acquire(widget.opts.url);
+    setState(() {
+      _videoInit = false;
+      _videoError = false;
+    });
+    _load(autoplay: true);
   }
 
   Future<void> _load({required bool autoplay}) async {
@@ -328,12 +359,10 @@ class _VideoPlayerUIState extends State<VideoPlayerUI> with RouteAware {
     final now = DateTime.now().millisecondsSinceEpoch;
     if (now - _renderAt < 200) return;
     _renderAt = now;
-    if (value.isCompleted ||
-        (value.duration > Duration.zero && value.position >= value.duration)) {
-      if (value.isPlaying) {
-        _controller.pause();
-        _controller.seekTo(Duration.zero);
-      }
+    if (value.isPlaying &&
+        value.duration > Duration.zero &&
+        value.position >= value.duration) {
+      unawaited(_controller.pause());
     }
     _publishPosition();
   }

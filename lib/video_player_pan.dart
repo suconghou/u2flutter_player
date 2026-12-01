@@ -72,7 +72,7 @@ class _VideoPlayerPanState extends State<VideoPlayerPan> {
           onVerticalDragStart: (d) => _onVerticalStart(d, w, h),
           onVerticalDragUpdate: (d) => _onVerticalUpdate(d),
           onVerticalDragEnd: (_) => _onVerticalEnd(),
-          onHorizontalDragStart: (_) => _onHorizontalStart(),
+          onHorizontalDragStart: (_) => _onHorizontalStart(w),
           onHorizontalDragUpdate: (d) => _onHorizontalUpdate(d),
           onHorizontalDragEnd: (_) => _onHorizontalEnd(),
           child: Stack(
@@ -117,7 +117,9 @@ class _VideoPlayerPanState extends State<VideoPlayerPan> {
     _width = width;
     _height = height;
     _leftSide = details.localPosition.dx < width / 2;
-    if (!_leftSide) {
+    if (_leftSide) {
+      if (!_brightnessOk) unawaited(_readBrightness());
+    } else {
       _volume = controller.value.volume;
     }
   }
@@ -128,12 +130,14 @@ class _VideoPlayerPanState extends State<VideoPlayerPan> {
     if (_leftSide) {
       if (!_brightnessOk) return;
       final v = _clamp01(_movePan / _height + _brightness);
+      unawaited(_applyBrightness(v));
       setState(() {
         _hint = '亮度：${(v * 100).toInt()}%';
         _hintOpacity = 1;
       });
     } else {
       final v = _clamp01(_movePan / _height + _volume);
+      unawaited(controller.setVolume(v));
       setState(() {
         _hint = '音量：${(v * 100).toInt()}%';
         _hintOpacity = 1;
@@ -141,27 +145,26 @@ class _VideoPlayerPanState extends State<VideoPlayerPan> {
     }
   }
 
-  Future<void> _onVerticalEnd() async {
+  Future<void> _applyBrightness(double value) async {
+    try {
+      await ScreenBrightness.instance.setApplicationScreenBrightness(value);
+      _brightnessDirty = true;
+    } catch (_) {}
+  }
+
+  void _onVerticalEnd() {
     if (!videoInit) return;
     if (_leftSide) {
-      if (_brightnessOk) {
-        try {
-          final v = _clamp01(_movePan / _height + _brightness);
-          await ScreenBrightness.instance.setApplicationScreenBrightness(v);
-          _brightness = v;
-          _brightnessDirty = true;
-        } catch (_) {}
-      }
+      _brightness = _clamp01(_movePan / _height + _brightness);
     } else {
-      final v = _clamp01(_movePan / _height + _volume);
-      await controller.setVolume(v);
-      _volume = v;
+      _volume = _clamp01(_movePan / _height + _volume);
     }
     _fadeHint();
   }
 
-  void _onHorizontalStart() {
+  void _onHorizontalStart(double width) {
     _reset();
+    _width = width;
     if (!videoInit) return;
     _position = controller.value.position;
     _allowSeek = true;
@@ -198,6 +201,7 @@ class _VideoPlayerPanState extends State<VideoPlayerPan> {
     _movePan = 0;
     _hint = '';
     _allowSeek = false;
+    _hintOpacity = 0;
   }
 
   void _fadeHint() {

@@ -1,3 +1,15 @@
+## 0.1.1
+
+- Fix horizontal seek using a stale width, jumping to the start or end on the first swipe
+- Apply volume and brightness live while dragging instead of on release
+- Retry brightness read so a transient failure no longer disables the gesture
+- Keep controls visible when tapped during fade-out
+- Hold slider position until seek completes and preview time while dragging
+- Pause at the end instead of resetting to zero, replay from start
+- Add a retry button to the error surface
+- Release `_exiting` in `finally`, restore orientation only after fullscreen
+- Reset state when the url changes
+
 ## 0.1.0
 
 - Dart 3.14 / Flutter 3.50, `material_ui`, `video_player` 2.14

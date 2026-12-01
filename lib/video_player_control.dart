@@ -101,6 +101,7 @@ class VideoPlayerControlState extends State<VideoPlayerControl> {
               child: VideoPlayerSlider(
                 startPlayControlTimer: _startPlayControlTimer,
                 cancelHideTimer: () => _hideTimer?.cancel(),
+                onSeekPreview: (target) => setPosition(position: target),
               ),
             ),
             Padding(
@@ -164,9 +165,16 @@ class VideoPlayerControlState extends State<VideoPlayerControl> {
 
   void _playOrPause() {
     if (!videoInit) return;
-    if (controller.value.isPlaying) {
+    final value = controller.value;
+    if (value.isPlaying) {
       unawaited(controller.pause());
     } else {
+      final atEnd =
+          value.duration > Duration.zero && value.position >= value.duration;
+      if (atEnd) {
+        unawaited(controller.seekTo(Duration.zero));
+        setPosition(position: Duration.zero);
+      }
       unawaited(controller.play());
     }
     setState(() {});
@@ -174,7 +182,8 @@ class VideoPlayerControlState extends State<VideoPlayerControl> {
   }
 
   void _togglePlayControl() {
-    if (_hidePlayControl) {
+    if (_hidePlayControl || _playControlOpacity == 0) {
+      _fadeTimer?.cancel();
       setState(() {
         _hidePlayControl = false;
         _playControlOpacity = 1;
@@ -203,23 +212,26 @@ class VideoPlayerControlState extends State<VideoPlayerControl> {
 
   Future<void> _toggleFullScreen() async {
     if (_exiting) return;
-    if (_isFullScreen) {
-      _exiting = true;
-      await SystemChrome.setPreferredOrientations([
-        DeviceOrientation.portraitUp,
-      ]);
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-      if (mounted) {
-        await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    _exiting = true;
+    try {
+      if (_isFullScreen) {
+        await SystemChrome.setPreferredOrientations([
+          DeviceOrientation.portraitUp,
+        ]);
+        await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        if (mounted) {
+          await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+        }
+      } else {
+        await SystemChrome.setPreferredOrientations([
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ]);
+        await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       }
+    } finally {
       _exiting = false;
-    } else {
-      await SystemChrome.setPreferredOrientations([
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     }
     if (mounted) _startPlayControlTimer();
   }
