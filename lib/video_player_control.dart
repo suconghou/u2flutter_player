@@ -27,6 +27,14 @@ class VideoPlayerControlState extends State<VideoPlayerControl> {
   var _hidePlayControl = true;
   var _playControlOpacity = 0.0;
   var _exiting = false;
+  var _sliderDragging = false;
+
+  static const _timeStyle = TextStyle(
+    color: Colors.white,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+
+  bool get _showHours => _totalDuration.inSeconds >= 3600;
 
   bool get _isFullScreen =>
       MediaQuery.orientationOf(context) == Orientation.landscape;
@@ -66,9 +74,14 @@ class VideoPlayerControlState extends State<VideoPlayerControl> {
   void setPosition({Duration? position, Duration? totalDuration}) {
     if (!mounted) return;
     setState(() {
-      if (position != null) _position = position;
       if (totalDuration != null) _totalDuration = totalDuration;
+      if (position != null && !_sliderDragging) _position = position;
     });
+  }
+
+  void setPreview(Duration position) {
+    if (!mounted) return;
+    setState(() => _position = position);
   }
 
   Widget _bottom() {
@@ -101,14 +114,16 @@ class VideoPlayerControlState extends State<VideoPlayerControl> {
               child: VideoPlayerSlider(
                 startPlayControlTimer: _startPlayControlTimer,
                 cancelHideTimer: () => _hideTimer?.cancel(),
-                onSeekPreview: (target) => setPosition(position: target),
+                onDragChanged: (dragging) => _sliderDragging = dragging,
+                onSeekPreview: setPreview,
               ),
             ),
             Padding(
               padding: const EdgeInsets.only(left: 10),
               child: Text(
-                '${durationStr(_position.inMilliseconds)}/${durationStr(_totalDuration.inMilliseconds)}',
-                style: const TextStyle(color: Colors.white),
+                '${durationStr(_position.inMilliseconds, hours: _showHours)}'
+                '/${durationStr(_totalDuration.inMilliseconds, hours: _showHours)}',
+                style: _timeStyle,
               ),
             ),
             IconButton(

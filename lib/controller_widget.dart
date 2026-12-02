@@ -30,12 +30,12 @@ class ControllerWidget extends InheritedWidget {
   }
 }
 
-String durationStr(int ms) {
+String durationStr(int ms, {bool hours = false}) {
   final sec = (ms ~/ 1000).clamp(0, 24 * 3600);
   final h = sec ~/ 3600;
   final m = (sec % 3600) ~/ 60;
   final s = sec % 60;
   String two(int n) => n.toString().padLeft(2, '0');
-  if (h > 0) return '$h:${two(m)}:${two(s)}';
+  if (h > 0 || hours) return '$h:${two(m)}:${two(s)}';
   return '${two(m)}:${two(s)}';
 }

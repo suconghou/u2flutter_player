@@ -1,3 +1,9 @@
+## 0.1.2
+
+- Keep the time label width constant so the progress bar stops resizing while dragging
+- Format position and total with the same hour width
+- Stop playback ticks from overwriting the previewed position during a drag
+
 ## 0.1.1
 
 - Fix horizontal seek using a stale width, jumping to the start or end on the first swipe

@@ -9,12 +9,13 @@ class VideoPlayerSlider extends StatefulWidget {
     required this.startPlayControlTimer,
     required this.cancelHideTimer,
     this.onSeekPreview,
+    this.onDragChanged,
   });
 
   final VoidCallback startPlayControlTimer;
   final VoidCallback cancelHideTimer;
   final ValueChanged<Duration>? onSeekPreview;
-
+  final ValueChanged<bool>? onDragChanged;
   @override
   State<VideoPlayerSlider> createState() => _VideoPlayerSliderState();
 }
@@ -27,6 +28,7 @@ class _VideoPlayerSliderState extends State<VideoPlayerSlider> {
 
   VideoPlayerController get controller =>
       ControllerWidget.of(context).controller;
+  bool get _showHours => controller.value.duration.inSeconds >= 3600;
   bool get videoInit => ControllerWidget.of(context).videoInit;
 
   @override
@@ -56,7 +58,7 @@ class _VideoPlayerSliderState extends State<VideoPlayerSlider> {
       duration,
     );
     final next = position / duration * 100;
-    final label = durationStr(position);
+    final label = durationStr(position, hours: _showHours);
     if ((next - _progress).abs() < 0.05 && label == _label) return;
     setState(() {
       _progress = next;
@@ -83,6 +85,7 @@ class _VideoPlayerSliderState extends State<VideoPlayerSlider> {
           if (!videoInit) return;
           widget.cancelHideTimer();
           _dragging = true;
+          widget.onDragChanged?.call(true);
         },
         onChanged: (value) {
           if (!videoInit) return;
@@ -93,13 +96,14 @@ class _VideoPlayerSliderState extends State<VideoPlayerSlider> {
           );
           setState(() {
             _progress = value;
-            _label = durationStr(target.inMilliseconds);
+            _label = durationStr(target.inMilliseconds, hours: _showHours);
           });
           widget.onSeekPreview?.call(target);
         },
         onChangeEnd: (value) async {
           if (!videoInit) {
             _dragging = false;
+            widget.onDragChanged?.call(false);
             return;
           }
           widget.startPlayControlTimer();
@@ -109,12 +113,13 @@ class _VideoPlayerSliderState extends State<VideoPlayerSlider> {
           );
           setState(() {
             _progress = value;
-            _label = durationStr(target.inMilliseconds);
+            _label = durationStr(target.inMilliseconds, hours: _showHours);
           });
           try {
             await controller.seekTo(target);
           } finally {
             _dragging = false;
+            widget.onDragChanged?.call(false);
             if (mounted) setState(() {});
           }
         },

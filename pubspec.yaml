@@ -1,6 +1,6 @@
 name: u2flutter_player
 description: Flutter video player with progress, volume, brightness and fullscreen.
-version: 0.1.1
+version: 0.1.2
 repository: https://github.com/suconghou/u2flutter_player
 homepage: https://github.com/suconghou/u2flutter_player
 
